@@ -34,6 +34,8 @@ from . import auto
 from .const import (
     BACK_IN,
     CONTROL_EVERY,
+    DEFAULT_SLEEP_FROM,
+    DEFAULT_SLEEP_TO,
     DECIDE_WITHIN,
     EDGE,
     FORECAST_WAIT,
@@ -114,7 +116,7 @@ class Control:
         self._held: tuple[str, str, float] | None = None  # the mode a person chose, at which zone, and when
         self._held_at: float | None = None  # what that zone's thermostat was set to then
         self._showed: dict[str, str] = {}  # the mode each thermostat showed at the last look
-        self._asked: dict[str, tuple[str, float]] = {}  # the mode Auto last asked of each thermostat, and when
+        self._asked: dict[str, dict[str, float]] = {}  # the modes Auto asked of each thermostat, and when it asked for each
         self._wall: dict[str, tuple[str, float]] = {}  # a mode set at a thermostat itself, and since when it stands
         self._retry: dict[str, float] = {}  # per thermostat ("" for the house): after a command that failed, nothing more is asked before this
         self._shows_by: dict[str, float] = {}  # a temperature that was sent has until then to show, before it is sent again
@@ -126,8 +128,7 @@ class Control:
         self._plan: auto.Decision | None = None  # what was decided there, for the hours until the next one
         self._changed_at: float | None = None  # when the house's mode last changed
         self._worked_at: float | None = None  # when a system in the house was last heating or cooling
-        self._set_in: dict[str, dict[str, float]] = {}  # what each zone's thermostat was last set to, in heat and in cool
-        self._turned: dict[str, tuple[str, int]] = {}  # for each mode: the day, and how often the house changed to it for a room that day
+        self._turned: dict[str, tuple[str, int]] = {}  # for each mode: the part of the day, and how often the house changed to it for a room in it
         self._carried = False  # the house has been changed for it: that happens once in those hours
         self._began: float | None = None  # the first look
         self.next_decision: dt.datetime | None = None
@@ -672,11 +673,14 @@ class Control:
             state = states[zone.id]
             shown, before = state.state, self._showed.get(zone.id)
             self._showed[zone.id] = shown
-            asked = self._asked.get(zone.id, ("", 0.0))
-            late = shown == asked[0] and now - asked[1] < ECHO_WITHIN  # a mode Auto asked for itself, shown only now
-            if before is not None and shown != before and shown != self.mode and not late:
-                self._wall[zone.id] = (shown, now)  # its mode was changed at the thermostat itself
-                async_call_later(self.hass, SETTLE, self.async_evaluate)
+            late = now - self._asked.get(zone.id, {}).get(shown, 0.0) < ECHO_WITHIN  # a mode Auto asked for itself, shown only now
+            if before is not None and shown != before and shown != self.mode:
+                # It reports a mode that is not the house's: it is dealt with at this look, not after the pause that
+                # follows a command it did not take. A put-back that fails is paused for like any other.
+                self._retry.pop(zone.id, None)
+                if not late:
+                    self._wall[zone.id] = (shown, now)  # its mode was changed at the thermostat itself
+                    async_call_later(self.hass, SETTLE, self.async_evaluate)
             elif zone.id in self._wall and self._wall[zone.id][0] != shown:
                 del self._wall[zone.id]
             if (wall := self._wall.get(zone.id)) is not None:
@@ -703,7 +707,9 @@ class Control:
 
         margin = MARGIN[self.house.unit]
         forbidden = self.forbidden()
+        point, ago, until, cool_from, self.next_decision = self._point()
         seen = []
+        sets: dict[str, float | None] = {}  # what each thermostat is set to now
         for zone in managed:
             if zone.id in self._wall:
                 continue  # just changed at the thermostat: nothing is said of it until that has stood
@@ -723,17 +729,8 @@ class Control:
                 set_past = auto.COOL
             elif set_to is not None and self.mode == auto.COOL and set_to <= cold + margin:
                 set_past = auto.HEAT
-            # What its thermostat was last set to in each mode is remembered: in the other mode, would it run for
-            # this room at all? If not, changing the house for it would change nothing.
-            shows = states[zone.id].state
-            if set_to is not None and shows in auto.OTHER and zone.id not in self._loading:
-                self._set_in.setdefault(zone.id, {})[shows] = set_to
-            opposite = auto.OTHER[self.mode]
-            there = self._target.get(zone.id, self._set_in.get(zone.id, {}).get(opposite))
-            rests_in = None
-            if room is not None and there is not None and (room >= there if opposite == auto.HEAT else room <= there):
-                rests_in = opposite
-            seen.append(auto.Zone(zone.id, room, cold, warm, idle_in, self.naturally(zone.id), set_past, rests_in))
+            sets[zone.id] = set_to
+            seen.append(auto.Zone(zone.id, room, cold, warm, idle_in, self.naturally(zone.id), set_past))
         # A thermostat that is switched off stays off until something calls for it. Its room is looked at with the
         # others: at a limit that the house's mode serves, it is switched on; at the other one, the house changes
         # for it as for any room, and it comes with the house.
@@ -741,7 +738,10 @@ class Control:
             cold, warm = zone.limits(clock)
             its = auto.Zone(zone.id, rooms[zone.id], cold, warm, None, self.naturally(zone.id))
             seen.append(its)
-            if auto.needs(its, margin) == self.mode and self.mode not in forbidden and now >= self._retry.get(zone.id, 0.0):
+            if (
+                auto.needs(its, margin) == self.mode and self.mode not in forbidden
+                and now >= self._retry.get(zone.id, 0.0) and self._left(zone.id) >= 2
+            ):
                 if await self._into_mode(zone.id):
                     self._woke(zone, self.mode)
                     self._again = True
@@ -750,7 +750,6 @@ class Control:
             self.mode, seen, self.outdoor, self.house.cooling_limit, BACK_IN[self.house.unit], margin,
             self._held[1] if self._held is not None else None,
         )
-        point, ago, until, cool_from, self.next_decision = self._point()
         self._began = self._began or now
         # a room that is still short of a temperature a person asked for needs the mode the house is in
         short = next(
@@ -766,18 +765,26 @@ class Control:
         stood = None if since is None else now - since
         resting = stood is not None and stood < self.house.rest
 
+        # Night: the sleep hours of the zones where people sleep; the usual hours where nobody set any.
+        if any(zone.sleeps for zone in zones.values()):
+            asleep = any(zone.asleep(clock) for zone in zones.values())
+        else:
+            asleep = clock >= dt.time.fromisoformat(DEFAULT_SLEEP_FROM) or clock < dt.time.fromisoformat(DEFAULT_SLEEP_TO)
+        # The part of the day a change for a room is counted in: it begins at the day's decision, at bedtime and at
+        # waking. So the night has its own count, and a change made in the afternoon never costs the bedroom its cooling.
+        part = f"{point} {'night' if asleep else 'day'}"
         # 1. The outdoor limits hold all the time.
         change, asker = auto.limit(house), None
         forced = change is not None
         # 2. A room has crossed its threshold on the other side: the house changes for it, at any time of day. Not
         #    within the rest period after the last change, so that the house doesn't go back and forth.
-        #    And once a day each way at most: heat and cool never take turns, whatever the rooms do.
+        #    And once each way in a part of the day at most: heat and cool never take turns, whatever the rooms do.
         crossed = again = False
         if change is None and short is None and not resting:
             change = auto.switchover(house)
-            day, times = self._turned.get(change.mode, ("", 0)) if change is not None else ("", 0)
-            if change is not None and day == point and times >= ROOM_CHANGES_A_DAY:
-                change, again = None, True  # the house has changed to that mode for a room as often as it may since the day's decision
+            counted, times = self._turned.get(change.mode, ("", 0)) if change is not None else ("", 0)
+            if change is not None and counted == part and times >= ROOM_CHANGES_A_DAY:
+                change, again = None, True  # the house has changed to that mode for a room as often as it may in this part of the day
             crossed = change is not None
         # 3. The day's decision: once a day, from the forecast for the day ahead. A forecast that should come is
         #    waited for, for a quarter of an hour. A change the outdoor limit calls for at that time is made
@@ -805,7 +812,6 @@ class Control:
         # later: when the outdoor limit takes the house out of it, a room brings it back, not the forecast. A
         # decision never takes the mode away from a room that needs it, and one that still waits when people go
         # to sleep is given up.
-        asleep = any(zone.asleep(clock) for zone in zones.values())
         if self._plan is not None and (
             self._plan.reason == "stay" or self._held is not None or short is not None or served is not None or crossed
             or (asleep and ago > FORECAST_WAIT)  # what still waited in the evening is given up: nothing changes at night for a forecast
@@ -817,18 +823,45 @@ class Control:
 
         other = auto.OTHER[self.mode]
         running = next((zone for zone in managed if doing[zone.id] == auto.WORK[self.mode]), None)
+        # What is said of each room comes from the same pass that decides: a room that is left alone is never left
+        # without a reason. Only a room that is where it should be, with its thermostat doing what it shows, says nothing.
+        asks = auto.asked(house)
+        weather = not auto.allowed(house, other)  # the other mode is ruled out, or not yet far enough behind its limit
+        # the outdoor temperature from which cooling is allowed again, for the sentence
+        limit = self.house.cooling_limit + (0 if self.outdoor is None or self.outdoor < self.house.cooling_limit else BACK_IN[self.house.unit])
+        for_zone = (self.changed_for[1].get("zone") if self.changed_for else None)  # the zone the house was last changed for
         self.reason, self.zone_reasons = ("stay", {}), {}
         for zone in seen:
             wants = auto.needs(zone, margin)
+            target, set_to = self._target.get(zone.id), sets.get(zone.id)
+            state = states.get(zone.id)
+            reads = _number(state.attributes.get("current_temperature")) if state is not None else None  # what its thermostat shows
+            # Its thermostat is idle with the room, as it shows it, short of what it is set to: it starts by itself.
+            waits = (
+                doing.get(zone.id) == auto.IDLE and set_to is not None and reads is not None
+                and (reads < set_to if self.mode == auto.HEAT else reads > set_to)
+            )
             if zone.room is None:
                 why = ("no_reading", {})
-            elif wants == self.mode:
-                why = ("served", {"mode": self.mode})
-            elif wants is None:
-                why = ("fine", {})
-            elif other in forbidden:
-                limit = self.house.cooling_limit
+            elif target is not None and auto.target_side(zone.room, target, margin) == other:
+                # a temperature a person asked for here needs the other mode
+                if weather:
+                    why = ("set_instead", {"mode": other, "set": f"{target:g}", "outdoor": auto.shown(self.outdoor, limit), "limit": f"{limit:g}"})
+                elif for_zone and for_zone != zone.id:
+                    why = ("waits_house_mode_for", {"mode": other, "house": self.mode, "zone": for_zone, "set": f"{target:g}"})
+                else:
+                    why = ("waits_house_mode", {"mode": other, "house": self.mode, "set": f"{target:g}"})
+            elif wants in (self.mode, None):
+                if waits:
+                    why = ("thermostat_waits", {"mode": self.mode, "set": f"{set_to:g}", "room": f"{zone.room:.1f}"})
+                else:
+                    why = ("served", {"mode": self.mode}) if wants == self.mode else ("fine", {})
+            elif asks.get(zone.id) == "set_there":
+                why = ("set_there", {"set": f"{set_to:g}" if set_to is not None else ""})
+            elif weather:
                 why = ("waits_outdoor_limit", {"mode": other, "outdoor": auto.shown(self.outdoor, limit), "limit": f"{limit:g}"})
+            elif asks.get(zone.id) == "going_back":
+                why = ("waits_going_back", {"mode": other})
             elif self._held is not None:
                 why = ("waits_hold", {"mode": other, "zone": self._held[1]})
             elif served is not None or short is not None:  # rooms pull both ways: the house stays as it is
@@ -839,6 +872,8 @@ class Control:
                 why = ("waits_day", {"mode": other})
             elif resting:
                 why = ("waits_turn", {"mode": other, "minutes": f"{(self.house.rest - stood) / 60:.0f}"})
+            elif now < self._retry.get("", 0.0) and self._failed.get("zone"):
+                why = ("change_failed", {"mode": other, "zone": self._failed["zone"]})
             else:
                 why = ("fine", {})
             self.zone_reasons[zone.id] = why
@@ -846,7 +881,6 @@ class Control:
         if change is None:
             return
         if not auto.allowed(house, change.mode):  # decided, and carried out when the outdoor limit allows it
-            limit = self.house.cooling_limit
             if decided:
                 self.reason = ("change_waits_weather", {"mode": change.mode, "outdoor": auto.shown(self.outdoor, limit), "limit": f"{limit:g}"})
             return
@@ -860,8 +894,8 @@ class Control:
         elif await self._switch(change.mode, change.reason, change.details, asker):
             self._again = True
             if crossed:
-                day, times = self._turned.get(change.mode, ("", 0))
-                self._turned[change.mode] = (point, times + 1 if day == point else 1)
+                counted, times = self._turned.get(change.mode, ("", 0))
+                self._turned[change.mode] = (part, times + 1 if counted == part else 1)
             if decided:
                 self._carried = True
             elif not forced:
@@ -1027,8 +1061,9 @@ class Control:
 
         One that is only out of reach doesn't hold back a change the outdoor limit calls for.
         """
+        unprotected = self.forbidden()  # a system that may not run at all in this weather holds nothing back
         for zone in self.house.zones.values():
-            if self._managed(zone) or self.working(zone.id) != auto.OTHER[new]:
+            if self._managed(zone) or self.working(zone.id) != auto.OTHER[new] or auto.OTHER[new] in unprotected:
                 continue
             if not (forced and not self._usable(self._state(zone.id))):
                 return zone
@@ -1068,14 +1103,19 @@ class Control:
             self.mode, why = was, self._why
             for back in done:
                 await self._into_mode(back, back=True)
+            # One that gave no answer, or did not show the mode in time, may have taken it all the same: it is sent
+            # the old mode again, and nothing else (what was asked of it for the new mode is not for the old one).
+            if was is not None and getattr(why, "translation_key", None) in ("not_confirmed", "no_answer"):
+                self._asked.setdefault(zone_id, {})[was] = time.time()
+                await self._send(zone_id, SET_MODE, back=True, hvac_mode=was)
             self.reason, self._why = ("change_failed", {"zone": zone_id, "mode": new}), why
             return False
         self.since, self._changed_at = dt_util.utcnow(), time.time()
         self.changed_for = (reason, {**details, "mode": new})
         # A thermostat that was switched off comes with the house, last of all: one that doesn't follow stays off
-        # and holds nothing back.
+        # and holds nothing back. Only one that has commands left this hour and is not being left alone.
         for zone in off:
-            if await self._into_mode(zone.id):
+            if self._left(zone.id) >= 2 and time.time() >= self._retry.get(zone.id, 0.0) and await self._into_mode(zone.id):
                 self._woke(zone, new)
         return True
 
@@ -1090,7 +1130,7 @@ class Control:
         state, own = self._state(zone_id), None
         if state is not None and state.state in OWN_AUTO:
             own = _number(state.attributes.get("target_temp_low" if self.mode == auto.HEAT else "target_temp_high"))
-        self._asked[zone_id] = (self.mode, time.time())
+        self._asked.setdefault(zone_id, {})[self.mode] = time.time()
         if await self._send(zone_id, SET_MODE, context, back=back, hvac_mode=self.mode) is not None:
             return False
         self._showed[zone_id] = self.mode
@@ -1142,7 +1182,8 @@ class Control:
                     sent.pop()  # refused before anything was sent
                 self._why = refused
         if self._why is None:
-            self._fails.pop(zone_id, None)
+            if not back:  # putting one back says nothing about whether it follows: its pauses go on growing
+                self._fails.pop(zone_id, None)
         else:
             why = getattr(self._why, "translation_key", None) or self._why
             _LOGGER.warning("%s: %s was not carried out: %s", self.house.zones[zone_id].name, service, why)

@@ -157,5 +157,10 @@ ok(crossed("heat", zone("a", 77.6, naturally="losing"), zone("b", 70.0)) is None
    and crossed("heat", zone("a", 77.6), zone("b", 66.4, naturally="gaining")) is None,
    "23 a room that is too warm and coming down by itself, or too cold and coming up, is left to it; one that its own thermostat holds past the limit asks for nothing. Another room at its limit still changes the house. A room that needs the mode the house is in keeps it there, whatever is said of what it does by itself")
 
+going = a.House("heat", [zone("back", 78.4, naturally="losing"), zone("asks", 78.0, naturally="gaining"), zone("unknown", 79.3),
+                         zone("set", 78.4, set_past="cool"), zone("fine", 72.0)], 60.0, 55.0, 2.0, 0.5)
+ok(a.asked(going) == {"back": "going_back", "asks": "asks", "unknown": "asks", "set": "set_there"},
+   "24 every room at its limit on the other side is told apart in one pass: it asks for the change, or it is going back by itself, or is set there")
+
 print("ALL PASS" if not failed else f"{len(failed)} FAILED")
 sys.exit(bool(failed))

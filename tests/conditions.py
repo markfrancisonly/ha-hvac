@@ -78,7 +78,7 @@ async def indoor_decisions():
     await w.look(60)
     await w.v["down"].async_set_temperature(temperature=71)
     await w.look(60)
-    assert w.control.mode == "heat" and w.control.zone_reasons["down"][0] == "fine"
+    assert w.control.mode == "heat" and w.control.zone_reasons["down"][0] == "set_instead"  # too cold outside to cool: heat is set to 71 instead
     await w.look(ct.KEEP_OUTDOOR)
     assert w.control.mode == "heat" and w.states["climate.down"].attributes["temperature"] == 71 and not w.modes()
     print("PASS A one-degree request against the last cold reading is a temperature for heating: nothing waits for that reading to expire")

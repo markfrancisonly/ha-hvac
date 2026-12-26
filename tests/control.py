@@ -160,7 +160,9 @@ class World:
     async def decision(self, outlook=None):
         """09:00 comes. outlook: the forecast average for the day ahead; None: no weather source and no forecast."""
         day = clock.local + dt.timedelta(days=1) if clock.local.hour >= 9 else clock.local
+        then = clock.local
         clock.local = day.replace(hour=9, minute=0, second=30, microsecond=0)
+        clock.t += (clock.local - then).total_seconds()  # the hours until then pass: a rest after a run is long over
         self.weather = None if outlook is None else "weather.test"
         self.forecast(outlook)
         await self.look()
@@ -468,14 +470,14 @@ async def main():
     waited = len(w.sent)
     w.ignores.clear()
     await w.look(300)
-    ok(stopped == ("heat", [("up", "cool"), ("down", "cool"), ("up", "heat")], ["did_not_follow"], "heat") and waited == 3 and w.control.mode == "cool",
-       "6 downstairs doesn't follow into cool: the change stops there and upstairs, which had changed, goes back. It is not tried again a minute later, but after five it is, and then it works")
+    ok(stopped == ("heat", [("up", "cool"), ("down", "cool"), ("up", "heat"), ("down", "heat")], ["did_not_follow"], "heat") and waited == 4 and w.control.mode == "cool",
+       "6 downstairs doesn't show cool in time: the change stops there, upstairs, which had changed, goes back, and downstairs is sent heat again in case it took the cool after all. It is not tried again a minute later, but after five it is, and then it works")
     w = World(up_room=69.6)
     w.ignores.add(("down", "cool"))
     for _ in range(26):
         await w.look(300)  # over two hours of a thermostat that never follows
     asked = [(z, m) for z, m in w.modes()]
-    ok(asked[:3] == [("up", "cool"), ("down", "cool"), ("up", "heat")] and asked[3:] == [("down", "cool")] * 4 and w.control.mode == "heat",
+    ok(asked[:4] == [("up", "cool"), ("down", "cool"), ("up", "heat"), ("down", "heat")] and asked[4:] == [("down", "cool"), ("down", "heat")] * 4 and w.control.mode == "heat",
        "6a a thermostat that never follows is asked again after five minutes, then ten, twenty and forty more, and an hour from there on: five times in over two hours. It is asked first from then on, so the one that does follow is switched there and back only once")
     w = World(up_room=69.6)
     w.late[("down", "cool")] = 0.5  # downstairs shows Cool only after Auto has given up waiting for it
@@ -487,8 +489,8 @@ async def main():
     unheld = (w.control.mode, w.control.held("down"), "chosen_at_thermostat" in w.notes(), len(w.sent), w.control.reason)
     w.late.clear()
     await w.look(300)
-    ok(gave_up == ("heat", [("up", "cool"), ("down", "cool"), ("up", "heat")])
-       and unheld == ("heat", None, False, 3, ("change_failed", {"zone": "down", "mode": "cool"}))
+    ok(gave_up == ("heat", [("up", "cool"), ("down", "cool"), ("up", "heat"), ("down", "heat")])
+       and unheld == ("heat", None, False, 5, ("change_failed", {"zone": "down", "mode": "cool"})) and w.modes()[4] == ("down", "heat")
        and w.control.mode == "cool" and {w.states[f"climate.{z}"].state for z in ("up", "down")} == {"cool"},
        "6b a Cool that Auto asked for and gave up on shows on the thermostat after all: that is not somebody choosing Cool at the wall. The house says what went wrong, and the change is made five minutes later")
     w = World(up="cool", down="cool", up_set=69, down_set=75, up_room=72.0)
@@ -561,8 +563,9 @@ async def main():
     await w.look()
     await w.v["down"].async_set_temperature(temperature=71)
     await w.look(60)
-    ok(w.control.mode == "heat" and w.sent == [("down", "set_temperature", {"temperature": 71})] and w.control.zone_reasons["down"] == ("fine", {}),
-       "16 71 for a room at 72 while it is 40 outside: the room gets there by itself, so the house stays in heat and the thermostat heats to 71. Nothing is said of cooling: at 40 outside there is none")
+    ok(w.control.mode == "heat" and w.sent == [("down", "set_temperature", {"temperature": 71})]
+       and w.control.zone_reasons["down"] == ("set_instead", {"mode": "cool", "set": "71", "outdoor": "40", "limit": "55"}),
+       "16 71 for a room at 72 while it is 40 outside: the house stays in heat and the thermostat heats to 71, and the zone says so: too cold outside for cooling, heat is set to 71 instead")
     w = World(hour=14, down_room=72.0, outdoor=41.0)
     await w.look()
     await w.v["down"].async_set_temperature(temperature=70)
@@ -579,7 +582,8 @@ async def main():
     mild = (w.control.mode, len(w.sent))
     w.room("down", 77.6)  # only its comfort limit changes the house
     await w.look(60)
-    ok(asked == ("heat", [("down", "set_temperature", {"temperature": 70})], ("fine", {}), None, (66.0, 78.0)) and cold_day == ("heat", 1, ("fine", {}))
+    ok(asked[:2] == ("heat", [("down", "set_temperature", {"temperature": 70})]) and asked[2][0] == "set_instead" and asked[3].startswith("It's too cold outside for cooling")
+       and asked[4] == (66.0, 78.0) and cold_day == ("heat", 1, ("set_instead", {"mode": "cool", "set": "70", "outdoor": "41", "limit": "55"}))
        and mild == ("heat", 1) and w.control.mode == "cool" and w.temps("down")[-1] == 70,
        "16b 70 for a room at 72 while it is 41 outside, below the 55 limit for cooling: it is a temperature for heating and nothing more. It makes no limits of its own: nothing happens at 74, and nothing when the day turns mild. Only the room's comfort limit of 78 changes the house, which then cools to the 70")
     w = World(hour=14, down_room=72.0, outdoor=60.0)
@@ -650,7 +654,7 @@ async def main():
     waits = (w.control.mode, w.control.held("down"), w.control.zone_reasons["down"][0])
     w.outdoors(60.0)
     await w.look(600)
-    ok(waits == ("heat", "heat", "fine") and w.control.mode == "heat" and w.set("down") == 68 and w.modes() == [],
+    ok(waits == ("heat", "heat", "set_instead") and w.control.mode == "heat" and w.set("down") == 68 and w.modes() == [],
        "19c Heat is held downstairs; then 68 is asked there for a room at 72, at 54 outside. At 54 outside it is a temperature for heating and changes nothing else: the hold stands, nothing is said of cooling, and it is not taken up again when it is 60 outside later")
     w = World(up="off", down="off", up_room=72.0, outdoor=80.0, hour=14)
     await w.look()
@@ -678,8 +682,8 @@ async def main():
     w.ignores.add(("up", "cool"))
     told = await refused(w.v["up"].async_set_temperature(temperature=64))
     ok(told == "house_did_not_follow" and w.control.mode == "heat" and w.states["climate.down"].state == "heat" and w.control.asked("up") == (69, 69)
-       and w.temps("up") == [69] and w.modes() == [("down", "cool"), ("up", "cool"), ("down", "heat")],
-       "22 64 asked, which needs cooling, and the asker's own thermostat doesn't follow: refused, downstairs goes back to heat, the 69 asked before stands again, and the 64 is never sent into heat")
+       and w.temps("up") == [69] and w.modes() == [("down", "cool"), ("up", "cool"), ("down", "heat"), ("up", "heat")],
+       "22 64 asked, which needs cooling, and the asker's own thermostat doesn't show cool: refused, downstairs goes back to heat, the asker's is sent heat again, the 69 asked before stands again, and the 64 is never sent into heat")
     told = await refused(w.v["up"].async_set_temperature(temperature=40))
     ok(told == "too_low" and w.control.asked("up") == (69, 69), "23 40 is refused as too low before anything is changed for it")
 
@@ -887,9 +891,10 @@ async def main():
     w = World()
     w.show("down", hvac_action="heating")
     await w.look()
+    await w.decision(70.0)  # cooling is decided, and waits for downstairs, which is heating
     gone = State("climate.down", "unavailable", {})
     w.states["climate.down"] = w.v["down"]._state = gone
-    await w.decision(70.0)
+    await w.look(60)
     blocked = (list(w.sent), w.control.zone_reasons["down"], w.control.reason[0])
     await w.look(3600)
     ok(blocked == ([], ("unavailable", {}), "change_waits") and w.control.mode == "cool" and w.modes() == [("up", "cool")],
@@ -1000,16 +1005,29 @@ async def main():
     ok(w.control.mode == "cool" and kept["turned"] == {"cool": [kept["turned"]["cool"][0], 1]} and kept["changed_at"] is not None
        and empty == {"changed_at": None, "worked_at": None, "turned": {}} and again.kept() == kept,
        "53 when the mode last changed, when a system last ran and how often the house changed for a room today are kept over a restart and over saving the settings: the rest period and the once-a-day rule go on counting")
-    w = World(up="heat", down="heat", up_set=68, down_set=66, up_room=68.0, down_room=66.4, outdoor=60.0)  # at night
+
+    # 9b) the night has its own count: a change for a room in the afternoon does not cost the bedroom its cooling at night
+    w = World(hour=14, outdoor=60.0, up_room=75.6, down_room=70.0)  # an afternoon: upstairs reaches its limit of 76
     await w.look()
-    w.room("up", 69.6)  # the bedroom reaches its sleeping limit; downstairs sits at the 66 its thermostat heats to
-    await w.look(60)
-    cooled = (w.control.mode, len(w.modes()))
+    afternoon = (w.control.mode, len(w.modes()))
+    w.room("up", 72.0)
+    w.room("down", 66.4)  # the evening: downstairs is at its lower limit
+    await w.look(4 * 3600)
+    evening = (w.control.mode, len(w.modes()))
+    w.room("down", 68.0)
+    w.room("up", 70.2)  # bedtime has passed: the bedroom is above the 70 it is to sleep under
+    await w.look(5 * 3600)  # 23:00
+    night = (w.control.mode, len(w.modes()), clock.local.hour)
     w.room("up", 68.0)
-    for _ in range(4):
-        await w.look(1200)  # downstairs stays at 66.4 in cooling: in heat its thermostat, set to 66, wouldn't run for it
-    ok(cooled == ("cool", 2) and w.control.mode == "cool" and len(w.modes()) == 2 and w.control.zone_reasons["down"][0] == "fine",
-       "54 the bedroom gets cooling at night while downstairs sits at 66, where its thermostat heats to 66. Downstairs does not then turn the house back to heat: heating would do nothing for it")
+    w.room("down", 66.4)
+    await w.look(2400)
+    back = (w.control.mode, len(w.modes()))
+    w.room("down", 68.0)
+    w.room("up", 70.2)  # the bedroom is warm a second time in the same night
+    await w.look(2400)
+    ok(afternoon == ("cool", 2) and evening == ("heat", 4) and night == ("cool", 6, 23) and back == ("heat", 8)
+       and w.control.mode == "heat" and len(w.modes()) == 8 and w.control.zone_reasons["up"] == ("waits_day", {"mode": "cool"}),
+       "61 the house cooled for a room in the afternoon and heated for one in the evening. At night the bedroom is above 70: it gets its cooling, because the night counts for itself. Within the night the house still changes once each way and no more")
 
     # 10) the virtual thermostat's range, and what the card is given
     w = World()

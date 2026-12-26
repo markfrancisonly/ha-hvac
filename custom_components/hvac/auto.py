@@ -94,7 +94,6 @@ class Zone:
     idle_in: str | None = None  # a mode in which its thermostat, as it is set, would not run for this room
     naturally: str | None = None  # what the room does by itself: GAINING, LOSING, STEADY, or None while not known
     set_past: str | None = None  # a mode whose limit the room is held past by its own thermostat, as that is set
-    rests_in: str | None = None  # a mode in which its thermostat, as it was last set for that mode, would not run for this room
 
 
 @dataclass(slots=True)
@@ -289,6 +288,28 @@ def day_ahead(house: House, courses: dict[str, list[tuple[float, float, float]]]
     return Decision(mode, "change_predicted", {"zone": zone_id, "limit": f"{line:.0f}", "hours": str(hour + 1)})
 
 
+def asked(house: House) -> dict[str, str]:
+    """Every room that is at its limit on the other side, and what comes of it: "asks", or why it does not.
+
+    "set_there": its own thermostat holds it there, as that is set: that is where a person wanted it.
+    "going_back": it is on its way back by itself: too warm and coming down, or too cold and coming up.
+    One pass says both what is done and why, so that a room that is left alone is never left without a reason.
+    """
+    other = OTHER[house.mode]
+    back = LOSING if other == COOL else GAINING  # on its way back by itself from the limit that asks for the other mode
+    out: dict[str, str] = {}
+    for zone in house.zones:
+        if needs(zone, house.margin) != other:
+            continue
+        if zone.set_past == other:
+            out[zone.id] = "set_there"
+        elif zone.naturally == back:
+            out[zone.id] = "going_back"
+        else:
+            out[zone.id] = "asks"
+    return out
+
+
 def switchover(house: House) -> Decision | None:
     """After the day's decision the mode changes only for a room: one at its comfort limit on the other side.
 
@@ -303,17 +324,7 @@ def switchover(house: House) -> Decision | None:
     room that is too warm and coming down, or too cold and coming up, is left to it. Where that isn't
     known, or is wrong, the limits decide alone.
     """
-    other = OTHER[house.mode]
-    back = LOSING if other == COOL else GAINING  # on its way back by itself from the limit that asks for the other mode
-    want = [needs(zone, house.margin) for zone in house.zones]
-    asking = next(
-        (
-            zone
-            for zone, wants in zip(house.zones, want, strict=True)
-            if wants == other and zone.naturally != back and zone.set_past != other and zone.rests_in != other
-        ),
-        None,
-    )
-    if asking is None or house.mode in want or house.held_by is not None:
+    asking = next((zone_id for zone_id, what in asked(house).items() if what == "asks"), None)
+    if asking is None or house.held_by is not None or any(needs(zone, house.margin) == house.mode for zone in house.zones):
         return None
-    return Decision(other, "change_needed", {"zone": asking.id})
+    return Decision(OTHER[house.mode], "change_needed", {"zone": asking})

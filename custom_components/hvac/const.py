@@ -75,5 +75,5 @@ KEEP_OUTDOOR = 3 * 3600  # seconds the last outdoor reading stands in for a miss
 PASSES = 4  # how often one look at the house may start over before it waits for the next
 YEAR_EVERY = timedelta(hours=23)  # the whole year
 
-ROOM_CHANGES_A_DAY = 1  # how often a room may change the house's mode, each way, from one day's decision to the next
+ROOM_CHANGES_A_DAY = 1  # how often a room may change the house's mode, each way, in a part of the day: these begin at the day's decision, at bedtime and at waking
 SIGNAL_UPDATE = f"{DOMAIN}_update_{{}}"
