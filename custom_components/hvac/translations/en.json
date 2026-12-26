@@ -1,0 +1,258 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Set up HVAC",
+        "description": "Both weather sources are optional. You'll add your thermostats next.",
+        "data": {
+          "weather": "Weather",
+          "outdoor_sensor": "Outdoor temperature sensor"
+        },
+        "data_description": {
+          "outdoor_sensor": "Auto checks this sensor first for the outdoor temperature.",
+          "weather": "Provides the hourly forecast and a backup outdoor temperature."
+        }
+      }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "HVAC settings",
+        "description": "These settings apply to the whole house. Clear a field and save to restore its default. Edit a zone to change its comfort limits or sleep hours.",
+        "data": {
+          "outdoor_sensor": "Outdoor temperature sensor",
+          "weather": "Weather",
+          "cooling_limit": "Outdoor temperature limit for cooling",
+          "decide_at": "Daily decision time",
+          "rest_minutes": "Wait after a run or mode change",
+          "notify_service": "Notification service"
+        },
+        "data_description": {
+          "outdoor_sensor": "Auto checks this sensor first for the outdoor temperature.",
+          "weather": "Provides the hourly forecast and a backup outdoor temperature.",
+          "cooling_limit": "Below this temperature, Auto switches away from cooling. HVAC also reports how long the air conditioner ran below this limit.",
+          "decide_at": "At this time, Auto uses the hourly forecast and past room temperatures to predict whether your home will need heating or cooling first. Without a forecast, it skips this decision.",
+          "rest_minutes": "Before switching modes for a room, Auto waits this long after the last run or mode change, whichever came later. You can still set a temperature or choose a mode right away.",
+          "notify_service": "Enter a service such as notify.notify to get a message when Auto turns a thermostat back on. Leave this blank for a notification in Home Assistant."
+        }
+      }
+    }
+  },
+  "config_subentries": {
+    "zone": {
+      "entry_type": "Zone",
+      "initiate_flow": {
+        "user": "Add zone",
+        "reconfigure": "Edit zone"
+      },
+      "step": {
+        "user": {
+          "title": "Add a zone",
+          "description": "Choose the thermostat that controls this part of your home. Add a separate zone for each thermostat.",
+          "data": {
+            "thermostat": "Thermostat"
+          }
+        },
+        "details": {
+          "title": "Zone details",
+          "description": "Give the zone a name you'll recognize on your dashboard.",
+          "data": {
+            "name": "Zone name",
+            "floor": "Floor level",
+            "people_sleep_here": "Use sleep hours",
+            "sleep_from": "Bedtime",
+            "sleep_to": "Wake-up time",
+            "sleep_limit": "Too warm for sleep",
+            "too_cold": "Too cold",
+            "too_warm": "Too warm",
+            "sleep_too_cold": "Too cold for sleep"
+          },
+          "data_description": {
+            "floor": "Use the level of this floor in Home Assistant.",
+            "people_sleep_here": "Use separate comfort limits from bedtime to wake-up time and track warm nights.",
+            "sleep_limit": "At or above this temperature, the room feels too warm for sleep. A total of 30 minutes counts as a warm night.",
+            "too_cold": "Outside sleep hours, the room feels too cold at this temperature or lower.",
+            "too_warm": "Outside sleep hours, the room feels too warm at this temperature or higher.",
+            "sleep_too_cold": "At or below this temperature, the room feels too cold for sleep."
+          }
+        },
+        "reconfigure": {
+          "title": "Edit zone",
+          "data": {
+            "name": "Zone name",
+            "floor": "Floor level",
+            "people_sleep_here": "Use sleep hours",
+            "sleep_from": "Bedtime",
+            "sleep_to": "Wake-up time",
+            "sleep_limit": "Too warm for sleep",
+            "too_cold": "Too cold",
+            "too_warm": "Too warm",
+            "sleep_too_cold": "Too cold for sleep"
+          },
+          "data_description": {
+            "floor": "Use the level of this floor in Home Assistant.",
+            "people_sleep_here": "Use separate comfort limits from bedtime to wake-up time and track warm nights.",
+            "sleep_limit": "At or above this temperature, the room feels too warm for sleep. A total of 30 minutes counts as a warm night.",
+            "too_cold": "Outside sleep hours, the room feels too cold at this temperature or lower.",
+            "too_warm": "Outside sleep hours, the room feels too warm at this temperature or higher.",
+            "sleep_too_cold": "At or below this temperature, the room feels too cold for sleep."
+          }
+        }
+      },
+      "abort": {
+        "already_configured": "This thermostat is already in use. Choose a different thermostat or edit its zone.",
+        "reconfigure_successful": "Zone settings saved."
+      },
+      "error": {
+        "limits_crossed": "Set “Too cold” lower than “Too warm” for both regular and sleep hours. Blank fields use their defaults."
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "heating_hours": {
+        "name": "Heating time"
+      },
+      "cooling_hours": {
+        "name": "Cooling time"
+      },
+      "both_days": {
+        "name": "Days with heating and cooling",
+        "unit_of_measurement": "days"
+      },
+      "own_auto_hours": {
+        "name": "Time in heat/cool mode"
+      },
+      "cooling_cooler_outside_hours": {
+        "name": "Cooling when warmer indoors"
+      },
+      "nights_at_or_above": {
+        "name": "Warm nights",
+        "unit_of_measurement": "nights"
+      },
+      "last_night_hours_at_or_above": {
+        "name": "Warm hours overnight"
+      },
+      "opposing_minutes": {
+        "name": "Heating and cooling overlap"
+      },
+      "house_both_days": {
+        "name": "Days with heating and cooling",
+        "unit_of_measurement": "days"
+      },
+      "days_of_records": {
+        "name": "History length",
+        "unit_of_measurement": "days"
+      },
+      "recommendations": {
+        "name": "Recommendations",
+        "unit_of_measurement": "recommendations"
+      },
+      "house_mode": {
+        "name": "House mode",
+        "state": {
+          "heat": "Heat",
+          "cool": "Cool"
+        }
+      }
+    },
+    "climate": {
+      "thermostat": {
+        "name": "Thermostat"
+      }
+    }
+  },
+  "exceptions": {
+    "thermostat_unavailable": {
+      "message": "The thermostat is unavailable. Try again when it's back online."
+    },
+    "no_answer": {
+      "message": "Home Assistant didn't get a response within {seconds} seconds. Check the thermostat before trying again."
+    },
+    "not_confirmed": {
+      "message": "The thermostat didn't confirm “{mode}” mode within {seconds} seconds. Check the thermostat before trying again."
+    },
+    "unknown_command": {
+      "message": "HVAC doesn't support the action “{command}”."
+    },
+    "unknown_field": {
+      "message": "The action “{command}” doesn't accept the field “{field}”."
+    },
+    "missing_field": {
+      "message": "Enter a value for “{field}”."
+    },
+    "mode_not_offered": {
+      "message": "This thermostat doesn't support the mode “{value}”."
+    },
+    "fan_mode_not_offered": {
+      "message": "This thermostat doesn't support the fan mode “{value}”."
+    },
+    "preset_not_offered": {
+      "message": "This thermostat doesn't support the preset “{value}”."
+    },
+    "no_temperature": {
+      "message": "Enter a target temperature or a temperature range."
+    },
+    "off_with_temperature": {
+      "message": "To set a temperature, choose a mode other than “off”."
+    },
+    "not_a_temperature": {
+      "message": "Enter a number for the temperature instead of “{value}”."
+    },
+    "single_and_range": {
+      "message": "Choose either a single target temperature or a temperature range."
+    },
+    "needs_a_range": {
+      "message": "Set both the heating and cooling targets for “{mode}” mode."
+    },
+    "needs_one_temperature": {
+      "message": "Set a single target temperature for “{mode}” mode."
+    },
+    "too_low": {
+      "message": "Raise the target temperature from {value}° to at least {limit}°."
+    },
+    "too_high": {
+      "message": "Lower the target temperature from {value}° to {limit}° or less."
+    },
+    "low_above_high": {
+      "message": "The heating target of {low}° must be at or below the cooling target of {high}°."
+    },
+    "mode_change_failed": {
+      "message": "HVAC couldn't confirm the mode change, so it didn't send the temperature. Check the thermostat's mode and try again."
+    },
+    "outdoor_limit": {
+      "message": "You can't use {mode} mode at the current outdoor temperature."
+    },
+    "other_zone_working": {
+      "message": "Wait for {zone} to finish its run before switching to {mode}."
+    },
+    "would_work_against": {
+      "message": "This temperature could start the system in {mode} mode. Wait for {zone} to finish its run and try again."
+    },
+    "too_many_commands": {
+      "message": "HVAC will retry this temperature change later to stay within its hourly command limit."
+    },
+    "command_limit_reached": {
+      "message": "HVAC couldn't switch modes because of the hourly command limit for {zone}. Try again later."
+    },
+    "house_did_not_follow": {
+      "message": "HVAC couldn't switch the house to {mode}. Check the {zone} thermostat before trying again."
+    },
+    "fan_time_not_allowed": {
+      "message": "Set the fan timer for at least 1 second and no more than {hours} hours."
+    }
+  },
+  "services": {
+    "set_fan_timer": {
+      "name": "Set fan timer",
+      "description": "Runs the fan for a set time without changing the thermostat's mode.",
+      "fields": {
+        "duration": {
+          "name": "Duration",
+          "description": "How long to run the fan, up to 12 hours."
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "domain": "hvac",
+  "name": "HVAC",
+  "codeowners": ["@markfrancisonly"],
+  "config_flow": true,
+  "dependencies": ["frontend", "http", "recorder"],
+  "documentation": "https://github.com/markfrancisonly/ha-hvac",
+  "integration_type": "service",
+  "iot_class": "calculated",
+  "issue_tracker": "https://github.com/markfrancisonly/ha-hvac/issues",
+  "requirements": [],
+  "single_config_entry": true,
+  "version": "2026.12.0"
+}
