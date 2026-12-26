@@ -62,9 +62,10 @@ it has one, else the thermostat's reading.
    holds: no room needs the present mode and nobody is still waiting for a temperature they
    asked for in it; nothing is held; no system is running; the wait after the last run or
    change of mode has passed; the room is not already going back by itself; its thermostat
-   would run for it in the other mode; and the house has not changed to that mode for a room
-   since the day's decision. That last one is what makes heating and cooling taking turns
-   impossible: at most once each way a day.
+   is not set to hold it at that limit; and the house has not yet changed to that mode for a
+   room in this part of the day. The parts begin at the day's decision, at bedtime and at
+   waking. That count is what makes heating and cooling taking turns impossible: once each way
+   in a part of the day, so the night always has its own.
 8. **The weather rules out cooling only.** Below the outdoor limit for cooling nobody gets
    Cool, and a house that is cooling goes to Heat, at any time. Cooling comes back two
    degrees above the limit. Heating has no such limit.

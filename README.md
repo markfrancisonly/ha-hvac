@@ -401,8 +401,10 @@ after the last run or mode change, whichever came later. Adjust **Wait
 after a run or mode change** under **HVAC settings**.
 
 All rooms together can trigger one switch to Heat and one
-to Cool between daily decision times. The counts reset at that time
-even without a forecast. The wait and the counts survive a restart
+to Cool in each part of the day. A new part starts at the daily decision
+time, at bedtime and at wake-up, so the night has its own count. Bedtime
+and wake-up come from the zones that use sleep hours, or 22:00 and 06:00
+if none does. The counts reset at those times even without a forecast. The wait and the counts survive a restart
 or a settings change.
 
 The wait and daily limit apply only to switches for room comfort.
@@ -576,7 +578,7 @@ decision time, for example, leaves the forecast refresh interval unchanged.
 | Forecast average when no room prediction is available | Auto keeps the current mode within 2°F of 60°F or 1°C of 15.5°C. At either boundary it [chooses Heat or Cool](#how-auto-uses-the-forecast). |
 | Room temperature trend | A change of less than 0.3°F or 0.15°C per hour counts as steady. |
 | Room temperature margin | 0.5°F or 0.3°C for comparing the room with a requested target or a comfort limit. |
-| Switches for room comfort | One switch to Heat and one to Cool across all zones between daily decision times. |
+| Switches for room comfort | One switch to Heat and one to Cool across all zones in each part of the day. A part starts at the daily decision time, at bedtime and at wake-up. |
 | Automatic switch to Cool | The outdoor temperature must be at least 2°F or 1°C above the cooling limit when a recent reading is available. |
 | Mode chosen at the wall | HVAC waits 30 seconds to see if the mode stays selected. |
 | Heat or Cool hold | Up to 24 hours. |
