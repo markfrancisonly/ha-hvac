@@ -25,32 +25,39 @@ HVAC uses Home Assistant's
 zones heat and cool at the same time, how warm bedrooms get overnight and what
 you might want to change.
 
-## Install
+<!-- ha-marketplace:exclude-start -->
 
-Use Home Assistant 2026.12 or later. Choose one installation method.
+## Installation
 
-### Install with HACS
+### Home Assistant Marketplace
 
-1. Open **HACS** in Home Assistant. From the three-dot menu in the
-   upper right, select **[Custom repositories](https://www.hacs.xyz/docs/faq/custom_repositories/)**.
-2. Paste `https://github.com/markfrancisonly/ha-hvac` into **Repository**.
-3. Choose **Integration** as the type and select **Add**.
-4. Find **HVAC** in HACS, open it and select **Download**.
+[![Open HVAC in Home Assistant Marketplace](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=markfrancisonly&repository=ha-hvac&category=integration)
 
-### Install manually
+1. Open the button above as a Home Assistant administrator. HVAC requires
+   Home Assistant 2026.12 or later.
+2. Connect GitHub if prompted, then add **markfrancisonly/ha-hvac** as a
+   custom **Integration** repository and select **Install**.
+3. Restart Home Assistant if prompted, then [add HVAC to Home Assistant](#add-hvac-to-home-assistant).
 
-Copy the entire [`custom_components/hvac`](custom_components/hvac)
-folder into your Home Assistant configuration directory under
-`custom_components/`. Create that directory if needed. The manifest
-should be at `<config>/custom_components/hvac/manifest.json`.
+You can also use **Settings → Marketplace → Add from link** and paste
+`https://github.com/markfrancisonly/ha-hvac`.
 
-### Add HVAC to Home Assistant
+<details>
+<summary>Manual installation</summary>
 
-After either installation method, add the integration.
+Copy the `custom_components/hvac` directory from this
+repository into `config/custom_components/`.
 
-1. Restart Home Assistant.
-2. Go to **Settings → Devices & services → Add integration**.
-3. Search for **HVAC** and select it.
+Restart Home Assistant, then continue with setup.
+
+</details>
+
+<!-- ha-marketplace:exclude-end -->
+
+## Add HVAC to Home Assistant
+
+1. Go to **Settings → Devices & services → Add integration**.
+2. Search for **HVAC** and select it.
 
 ## Set up your home
 
